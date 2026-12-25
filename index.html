@@ -29,33 +29,26 @@
 <script>
 (()=>{
 'use strict';
-const W=18,H=12,canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),wrap=document.getElementById('canvasWrap');
+const W=16,H=16,canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),wrap=document.getElementById('canvasWrap');
 const $=id=>document.getElementById(id),dirs={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
-let map=[],items=[],player={x:1,y:1},portalA={x:7,y:6},portalB={x:13,y:5},exit={x:16,y:9},rotation=0,level=1,lives=3,score=0,gems=0,total=0,phase=0,paused=false,gameOver=false,finished=false,justWarped=false,warpTurns=0,status='Find the seam. Keep moving.',lastMove=0,sound=true,audio=null,tick=0,seen=new Set(),revealed=false;
+let map=[],items=[],player={x:1,y:1},portalA={x:7,y:6},portalB={x:13,y:5},exit={x:14,y:13},rotation=0,level=1,lives=3,score=0,gems=0,total=0,phase=0,paused=false,gameOver=false,finished=false,justWarped=false,warpTurns=0,status='Find the seam. Keep moving.',lastMove=0,sound=true,audio=null,tick=0,seen=new Set(),revealed=false;
 const rng=(seed)=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 function cell(x,y){return map[y]?.[x]??'wall'}function inBounds(x,y){return x>0&&y>0&&x<W-1&&y<H-1}
 function message(text,important=false){status=text;$('statusLine').innerHTML=important?text:`${text} <b>Keep moving.</b>`}
-function setupMap(){const rand=rng(8821+level*617);map=Array.from({length:H},(_,y)=>Array.from({length:W},(_,x)=>x===0||y===0||x===W-1||y===H-1?'wall':'dirt'));
- // Each depth changes the initial sealed layout slightly.
- if(level===2){map[1][6]='wall';map[2][6]='wall';map[6][7]='wall'}
- if(level===3){for(let x=3;x<=6;x++)map[6][x]='wall';map[8][5]='wall'}items=Array.from({length:H},()=>Array(W).fill(''));player={x:1,y:1};portalA={x:7,y:6};portalB={x:13,y:5};exit={x:16,y:9};
-// A sealed, unbreakable fault-line. The only way across is the shifting gate.
-for(let y=1;y<H-1;y++){map[y][9]='wall';map[y][10]='wall'}
+function setupMap(){const rand=rng(8821+level*617);map=Array.from({length:H},(_,y)=>Array.from({length:W},(_,x)=>x===0||y===0||x===W-1||y===H-1?'wall':'dirt'));items=Array.from({length:H},()=>Array(W).fill(''));player={x:1,y:1};portalA={x:6,y:6};portalB={x:12,y:9};exit={x:14,y:13};
+// Irregular bedrock bands create branches, pockets and ambiguous passages.
+const wallBands=[[ [2,1],[3,1],[4,1],[4,2],[5,2],[5,3],[6,3],[7,3],[7,4],[8,4],[8,5],[9,5],[10,5],[10,6],[11,6],[12,6],[12,7],[13,7],[13,8] ],[ [3,13],[3,12],[4,12],[5,12],[5,11],[6,11],[7,11],[7,10],[8,10],[9,10],[9,9],[10,9],[11,9],[11,8],[12,8] ],[ [1,8],[2,8],[3,8],[3,7],[4,7],[5,7],[5,6],[6,6],[7,6],[7,5],[8,5] ],[ [13,2],[12,2],[12,3],[11,3],[10,3],[10,4],[9,4],[9,5],[8,5] ]];
+for(const band of wallBands){for(const [x,y] of band){if(!((x===player.x&&y===player.y)||(x===portalA.x&&y===portalA.y)||(x===portalB.x&&y===portalB.y)||(x===exit.x&&y===exit.y)))map[y][x]='wall'}}
+// Procedural pockets vary each depth and make the maze less predictable.
+for(let i=0;i<22;i++){const x=1+Math.floor(rand()*14),y=1+Math.floor(rand()*14);if(map[y][x]==='dirt'&&rand()<.68)map[y][x]='wall'}
 const clear=(x,y)=>{map[y][x]='empty';items[y][x]=''};
-for(let y=1;y<=3;y++)for(let x=1;x<=3;x++)clear(x,y);
-for(let y=4;y<=8;y++)for(let x=5;x<=8;x++)clear(x,y);
-for(let y=3;y<=7;y++)for(let x=11;x<=15;x++)clear(x,y);
-clear(portalA.x,portalA.y);clear(portalB.x,portalB.y);clear(exit.x,exit.y);clear(15,9);clear(16,8);
-// Guaranteed cache locations, then procedural veins buried in the soft earth.
-let spots=[[4,2],[6,2],[2,5],[4,7],[7,9],[2,9],[8,3],[11,2],[15,3],[11,8],[14,8],[16,6],[12,9],[15,6]];
+for(const [x,y] of [[1,1],[2,1],[1,2],[6,6],[12,9],[14,13],[13,13],[14,12],[14,11],[7,7],[8,7],[8,8],[11,10],[12,10],[2,10],[3,10],[4,10],[10,13],[11,13],[12,13]])clear(x,y);
+let spots=[[4,2],[3,4],[2,6],[4,9],[6,2],[8,3],[9,12],[12,4],[13,6],[14,8],[11,12],[13,14],[5,13],[2,13],[7,9],[10,2],[14,5],[5,5]];
 const reserved=new Set([`${player.x},${player.y}`,`${portalA.x},${portalA.y}`,`${portalB.x},${portalB.y}`,`${exit.x},${exit.y}`]);
 spots=spots.filter(([x,y])=>!reserved.has(`${x},${y}`));
-for(const [x,y] of spots){if(map[y][x]==='empty'){map[y][x]='dirt'}items[y][x]='gem'}
-// Add a few chunky stones to the upper shaft and a heart hidden in the right-hand vein.
-for(const [x,y] of [[5,3],[6,3],[3,7],[7,8],[12,2],[14,2],[12,7],[14,7]]){if(map[y][x]==='dirt'&&!items[y][x])map[y][x]='rock'}
-items[8][15]='heart';items[8][12]='map';items[9][12]='special';total=spots.filter(([x,y])=>items[y][x]==='gem').length;gems=0;seen.clear();revealed=false;
-// Keep the portal approach open and readable, even at the first turn.
-for(const [x,y]of[[1,1],[2,1],[1,2]])clear(x,y);
+for(const [x,y] of spots){if(map[y][x]!=='wall'){items[y][x]='gem';if(map[y][x]==='empty')map[y][x]='dirt'}}
+for(const [x,y] of [[5,3],[7,4],[3,7],[8,10],[11,7],[13,11],[10,13],[4,11]]){if(map[y][x]==='dirt'&&!items[y][x])map[y][x]='rock'}
+items[8][14]='heart';items[12][11]='map';items[5][9]='special';total=spots.filter(([x,y])=>items[y][x]==='gem').length;gems=0;seen.clear();revealed=false;
 }
 function updateHUD(){ $('levelName').textContent=`LEVEL ${String(level).padStart(2,'0')}`;$('gemCount').textContent=String(gems).padStart(2,'0');$('gemTotal').textContent=String(total).padStart(2,'0');$('lifeCount').textContent=lives>0?'♥ '.repeat(lives).trim():'—';$('score').textContent=String(score).padStart(4,'0');$('progressFill').style.width=`${total?gems/total*100:0}%`;$('zoneName').textContent=player.x>9?'SEALED VAULT':'UPPER VEIN';$('rotationReadout').textContent=`VIEW ${rotation*90}°`}
 function resize(){const r=wrap.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
@@ -94,9 +87,18 @@ player={x:nx,y:ny};justWarped=false;seen.add(`${nx},${ny}`);beep(260,.025);
 if(nx===portalA.x&&ny===portalA.y||nx===portalB.x&&ny===portalB.y){warp();return}
 if(nx===exit.x&&ny===exit.y){if(gems===total){advanceLevel();return}else{message(`${total-gems} moonstone${total-gems===1?'':'s'} left. The vault stays locked.`,true)}}
 updateHUD();draw()}
-function gravity(){if(paused||gameOver||finished)return;let moved=false;for(let y=H-2;y>=1;y--)for(let x=1;x<W-1;x++)if(map[y][x]==='rock'){
-if(cell(x,y+1)==='empty'){if(player.x===x&&player.y===y+1){killMiner();if(gameOver)return}map[y][x]='empty';map[y+1][x]='rock';moved=true;continue}
-if(cell(x,y+1)==='rock'||cell(x,y+1)==='wall'){for(const side of [-1,1])if(cell(x+side,y)==='empty'&&cell(x+side,y+1)==='empty'){if(player.x===x+side&&player.y===y+1){killMiner();if(gameOver)return}map[y][x]='empty';map[y][x+side]='rock';moved=true;break}}
+function gravity(){if(paused||gameOver||finished)return;let moved=false;
+// The screen's down direction is the map direction opposite the currently displayed top.
+const fallMap=({0:[0,1],1:[-1,0],2:[0,-1],3:[1,0]})[rotation];
+const [fx,fy]=fallMap;
+for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++)if(map[y][x]==='rock'&&!(x===1&&fx<0||x===W-2&&fx>0||y===1&&fy<0||y===H-2&&fy>0)){
+const tx=x+fx,ty=y+fy;
+if(cell(tx,ty)==='empty'){if(player.x===tx&&player.y===ty){killMiner();if(gameOver)return}map[y][x]='empty';map[ty][tx]='rock';moved=true;continue}
+if(cell(tx,ty)==='rock'||cell(tx,ty)==='wall'){
+const sides=[[fx===0?1:0,fy===0?1:0],[fx===0?-1:0,fy===0?-1:0]];
+for(const [sx,sy] of sides){const nx=x+sx,ny=y+sy,blockX=nx+fx,blockY=ny+fy;
+if(nx>=1&&nx<W-1&&ny>=1&&ny<H-1&&cell(nx,ny)==='empty'&&cell(blockX,blockY)==='empty'){if(player.x===blockX&&player.y===blockY){killMiner();if(gameOver)return}map[y][x]='empty';map[blockY][blockX]='rock';moved=true;break}}
+}
 }if(moved){tick++;draw()}}
 function advanceLevel(){if(level>=3){finished=true;score+=lives*500;updateHUD();showOverlay('✦','THE VEIN IS YOURS','Three shafts cleared. You brought the whole crew home — and every last crystal.','PLAY AGAIN');beep(1050,.4);return}level++;score+=lives*100;rotation=0;warpTurns=0;setupMap();message(`Depth ${level}: a fresh seam. Keep your lantern lit.`,true);updateHUD();draw();beep(720,.22)}
 function showOverlay(icon,title,text,button){$('modalIcon').textContent=icon;$('modalTitle').textContent=title;$('modalText').textContent=text;$('modalBtn').textContent=button;$('overlay').classList.add('show')}
